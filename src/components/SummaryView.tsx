@@ -44,6 +44,8 @@ interface SummaryViewProps {
   onStartPuzzles: () => void
   // The game's winner (PGN Result header) — chess.com frames the winner's avatar in green.
   winner: 'white' | 'black' | null
+  // "with 2 takebacks / 1 hint" for a game played with coach help (play/pgn.ts assistNote).
+  note?: string | null
   // Phones: the gear menu in the header's right slot (the summary has the screen to itself there,
   // without the footer that otherwise holds it).
   phoneMenu?: React.ReactNode
@@ -95,6 +97,7 @@ export function SummaryView({
   onStartPuzzles,
   winner,
   phoneMenu,
+  note,
 }: SummaryViewProps) {
   // Collapsed by default, like chess.com (checked live 2026-11-08): only the rows that tell the
   // story stay, the rest folds away behind the chevron. Saves a lot of scrolling on phones.
@@ -163,6 +166,7 @@ export function SummaryView({
             left={<ScoreBox value={whiteSummary.accuracy?.toFixed(1)} light />}
             right={<ScoreBox value={blackSummary.accuracy?.toFixed(1)} light={false} />}
           />
+          {note && <p className="pt-2 text-center text-xs text-white/60">{note}</p>}
 
           <div className="my-4 border-t border-white/10" />
 

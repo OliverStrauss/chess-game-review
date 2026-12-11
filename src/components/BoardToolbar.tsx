@@ -1,4 +1,4 @@
-import { IconCamera, IconCheck, IconFlip, IconGear, IconLink, IconPalette, IconSound, IconSoundOff } from './icons'
+import { IconCamera, IconCheck, IconFlip, IconGear, IconHome, IconLink, IconPalette, IconSound, IconSoundOff } from './icons'
 
 // chess.com's 32px board-controls column, standing to the right of the board with the settings
 // gear at the top — here also holding flip/theme/share/export. Split out of the old NavControls
@@ -18,6 +18,8 @@ interface BoardToolbarProps {
   // disabled during a takeover so they can't be used against the wrong position. Flip/theme/
   // settings stay usable (matches the pre-split NavControls behavior).
   takeover?: boolean
+  // Back to the home screen (play / review / history).
+  onHome?: () => void
 }
 
 const BTN =
@@ -34,9 +36,15 @@ export function BoardToolbar({
   linkCopied,
   isLoaded,
   takeover = false,
+  onHome,
 }: BoardToolbarProps) {
   return (
     <div className="w-8 shrink-0 flex flex-col items-center gap-1">
+      {onHome && (
+        <button className={BTN} onClick={onHome} title="Home" aria-label="Home">
+          <IconHome size={22} />
+        </button>
+      )}
       <button className={BTN} onClick={onOpenSettings} title="Settings" aria-label="Settings">
         <IconGear size={22} />
       </button>

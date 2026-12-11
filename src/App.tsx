@@ -50,6 +50,7 @@ import {
   IconCheck,
   IconFlip,
   IconGear,
+  IconHome,
   IconLink,
   IconPalette,
   IconRetry,
@@ -65,6 +66,16 @@ import { usePlayout } from './hooks/usePlayout'
 import { usePuzzles } from './hooks/usePuzzles'
 import { exportBoardImage, downloadBlob } from './lib/boardImage'
 import { deriveBoardView } from './lib/boardView'
+import { assistNote } from './play/pgn'
+
+interface AppProps {
+  // A game to open straight away (a finished bot game, or one from the history): loaded and
+  // analyzed whatever settings.autoAnalyze says, oriented to the user's side.
+  initialGame?: { pgn: string; side: 'white' | 'black' }
+  onHome?: () => void
+  // The user's accuracy and move labels once the review is in (for the game history).
+  onUserSummary?: (summary: { accuracy: number | null; labels: Partial<Record<MoveClass, number>> }) => void
+}
 
 // Coach tactical-theme highlight colors (Phase 4) — orange, distinct from the green best-move
 // arrow so both can show at once. Square tint is translucent so the piece stays legible.
@@ -82,7 +93,7 @@ const REFUTATION_ARROW_COLOR = '#5fb0ea'
 // How often "Next" auto-advances while settings.autoplay is on, in the guided Review chapter.
 const AUTOPLAY_INTERVAL_MS = 1500
 
-function App() {
+function App({ initialGame, onHome, onUserSummary }: AppProps = {}) {
   const {
     currentFen,
     fens,
@@ -707,14 +718,19 @@ function App() {
     return () => clearTimeout(id)
   }, [settings.autoplay, sidebarView, reviewSub, canGoNext, goToNext, currentPly, playout.active, puzzles.active])
 
-  // ?pgn=… (and ?move=N, the ply to show once that game has loaded) from the address bar.
+  // The initialGame prop, else ?pgn=… (and ?move=N, the ply to show once that game has loaded)
+  // from the address bar.
   const pendingMoveRef = useRef<number | null>(null)
   const urlParamsHandledRef = useRef(false)
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)
     const pgn = params.get('pgn')
     const move = Number(params.get('move'))
-    if (!urlParamsHandledRef.current && pgn) {
+    if (!urlParamsHandledRef.current && initialGame) {
+      urlParamsHandledRef.current = true
+      analyzeNextLoadRef.current = true
+      handleLoadPgn(initialGame.pgn, initialGame.side)
+    } else if (!urlParamsHandledRef.current && pgn) {
       urlParamsHandledRef.current = true
       if (Number.isInteger(move) && move > 0) pendingMoveRef.current = move
       handleLoadPgn(pgn)
@@ -820,6 +836,18 @@ function App() {
   const sideToMove: 'white' | 'black' = currentFen.split(' ')[1] === 'b' ? 'black' : 'white'
   const takeover = playout.active || puzzles.active
   const hasReview = evalResults.length > 0 && engineError == null && openings != null
+
+  // Report the user's side of the finished review once per analyzed game (history stats).
+  const userSummary = detectedSide === 'white' ? whiteSummary : detectedSide === 'black' ? blackSummary : null
+  const reportedSummaryRef = useRef<object | null>(null)
+  useEffect(() => {
+    // Only for the game this review was opened with, not one loaded later through "+".
+    if (!onUserSummary || pgn !== initialGame?.pgn || !hasReview || isAnalyzing || !userSummary || reportedSummaryRef.current === evalResults) return
+    reportedSummaryRef.current = evalResults
+    const labels: Partial<Record<MoveClass, number>> = {}
+    for (const [cls, n] of Object.entries(userSummary.classificationCounts)) if (n > 0) labels[cls as MoveClass] = n
+    onUserSummary({ accuracy: userSummary.accuracy, labels })
+  }, [onUserSummary, pgn, initialGame, hasReview, isAnalyzing, userSummary, evalResults])
   // For the popstate handler, which outlives renders.
   useEffect(() => {
     hasReviewRef.current = hasReview
@@ -847,6 +875,7 @@ function App() {
   const inReview = sidebarView === 'review' && hasReview && !takeover
   const explaining = inReview && reviewSub === 'explain'
   const phoneMenu: FooterAction[] = [
+    ...(onHome ? [{ icon: <IconHome size={20} />, label: 'Home', onClick: onHome }] : []),
     { icon: <IconGear size={20} />, label: 'Settings', onClick: () => setSettingsOpen(true) },
     { icon: <IconFlip />, label: 'Flip Board', onClick: handleFlip, disabled: !isLoaded },
     { icon: <IconPalette />, label: 'Board & Pieces', onClick: () => setThemeOpen(true) },
@@ -1054,6 +1083,7 @@ function App() {
             onOpenThemes={() => setThemeOpen(true)}
             onOpenSettings={() => setSettingsOpen(true)}
             onCopyLink={handleCopyLink}
+            onHome={onHome}
             onExportImage={handleExportImage}
             soundEnabled={settings.soundEnabled}
             onToggleSound={() => updateSettings({ soundEnabled: !settings.soundEnabled })}
@@ -1119,6 +1149,7 @@ function App() {
               puzzleCount={puzzleList.length}
               onStartPuzzles={handleStartPuzzles}
               winner={winner}
+              note={assistNote(pgn)}
               phoneMenu={<PhoneMenu actions={phoneMenu} placement="down" />}
             />
           ) : sidebarView === 'review' && hasReview ? (

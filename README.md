@@ -2,56 +2,22 @@
 
 A tool that analyzes your chess games — similar to chess.com's "Game Review" feature. It shows you which moves were good, which were bad, where you went wrong, and how to improve. Stockfish runs right in your browser, so there's no account and no daily review limit.
 
-**Try it:** [chess-game-review-drab.vercel.app](https://chess-game-review-drab.vercel.app)
-
-<p align="center">
-  <img src="docs/images/game_summary.png" alt="Game summary: coach, evaluation graph, accuracy for both players and a count of every move class" width="80%">
-</p>
-
-<p align="center">
-  <img src="docs/images/brilliant.png" alt="Guided review at 15.Bxh6, a bishop sacrifice the tool rates as Brilliant" width="80%">
-</p>
-
-<p align="center"><em>15.Bxh6!! — a bishop sacrifice on h6 that opens Black's king, rated Brilliant in the guided review.</em></p>
-
-<p align="center">
-  <img src="docs/images/phone_summary.png" alt="Phone layout: full-screen game summary" width="32%">
-  &nbsp;
-  <img src="docs/images/phone_brilliant.png" alt="Phone layout: guided review at the Brilliant move" width="32%">
-</p>
-
-<p align="center"><em>On phones the layout follows the chess.com app.</em></p>
-
-
----
-
-## Quick Start (recommended for most people)
-
-The fastest way to use this tool is the Chrome extension by itself — no installs, no terminal, no Node.js. Analysis runs in a hosted version of the app, so you just need the extension.
-
-1. Download the `extension/` folder from this project
-2. Open `chrome://extensions` in Chrome
-3. Turn on **"Developer mode"** in the top right
-4. Click **"Load unpacked"** and select the `extension/` folder
-5. Finish a game on chess.com and click **♞ Partie analysieren** in the game-over window or the sidebar (or the extension icon) — the game opens automatically in the analysis tool
-
-There's also an even simpler option without an extension at all: a so-called **bookmarklet** (a bookmark with built-in functionality). Details in [`extension/README.md`](extension/README.md).
-
-> The extension sends games to a hosted instance of this app by default. If you'd rather run your own private, independent copy, see **Self-Hosting** below.
-
----
-
-## On iPhone and iPad
-
-Nothing to download from the App Store. Open the website in **Safari**, tap **Share** → **Add to Home Screen**, and Game Review gets its own icon and opens like a normal app.
-
-Each time you open it, it fetches your newest chess.com game and analyzes it right away. You only enter your chess.com username once.
-
-If you like, you can also get an **Analyze game** button inside the chess.com app. It takes about five minutes to set up.
-
-On iPhone the board sits above the analysis, like in the chess.com app. On iPad the board and analysis usually sit side by side, like on a computer.
-
-**Step-by-step guide:** [Game Review on iPhone and iPad](docs/iphone.md)
+> **This fork: Local Chess Coach.** A local-only build (no chess.com import, no hosting extras)
+> that adds play against bots, a live coach, and saved game history on top of the review.
+>
+> - `npm install && npm run dev`, then **Play a Bot**, **Review a Game** (paste a PGN) or **History**.
+> - 13 bots from 250 to full-strength Stockfish (`src/play/bots.ts`). From 1400 up they use Stockfish's
+>   `UCI_LimitStrength`/`UCI_Elo`; below the engine's floor, a softmax-over-MultiPV picker with
+>   Elo-scaled "human" blunders (`src/play/weakPicker.ts`).
+> - Coach mode: live eval bar, two-step hints, takebacks, and per-move labels with "Take it back?" /
+>   "Show me" on mistakes. Turn it off for a serious game.
+> - Game Review opens straight from the result screen. Games are stored in IndexedDB with PGN
+>   export/import.
+> - Calibration: `node scripts/botLadder.ts [games] [movetimeMs] [botIds]` plays neighboring rungs
+>   against each other and checks that each rung beats the one below.
+> - Optional plain-speech coach: put `ANTHROPIC_API_KEY=...` in `.env` (gitignored) and turn on
+>   "Natural-language coach" in the play setup. The dev server calls Claude to reword the
+>   engine's facts. It never decides labels or evals.
 
 ---
 
@@ -86,17 +52,6 @@ Download this project folder (e.g. via the green "Code" button on GitHub → "Do
 The tool is now running locally on your machine. You can paste a game as PGN (that's the text export of a chess game) and the analysis starts automatically (you can turn that off in the ⚙ settings). Games you've analyzed before open instantly, because results are cached in your browser.
 
 > Once you're done, just close the terminal window to stop the tool.
-
-### Step 4 — Point the extension at your local copy
-
-By default, the extension sends games to the hosted version of the app. To use your own local copy instead:
-
-1. Load the extension as described in **Quick Start** above
-2. Open the extension popup on chess.com
-3. Replace the URL field with `http://localhost:5173`
-4. Make sure the tool from Step 3 is still running whenever you use the extension
-
----
 
 ## What you'll see in the analysis
 
@@ -134,7 +89,6 @@ Two strictly separated layers:
 1. **Engine layer** — Stockfish WASM evaluates positions deterministically, no LLM involved
 2. **UI layer** — React components for board, evaluation, graphs, move list
 
-
 ### Useful commands
 
 ```bash
@@ -161,9 +115,6 @@ npm test        # run tests
 │   ├── pieces/             # Chess piece SVGs
 │   ├── sounds/             # Move sounds
 │   └── marks/              # Classification icons
-├── api/                     # Serverless functions (chess.com game proxy, share push)
-├── docs/                    # iPhone setup and README screenshots
-├── extension/               # Browser extension and bookmarklet
 ├── Board&Game/              # Design assets
 └── package.json
 ```
