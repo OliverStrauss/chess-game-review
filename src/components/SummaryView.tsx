@@ -6,7 +6,6 @@ import { classTextColor } from '../lib/analysis/classColors'
 import { summaryHeadline } from '../lib/analysis/review'
 import type { EvalResult } from '../lib/engine/useEngine'
 import type { MoveAnalysis } from '../lib/analysis/classify'
-import { usePlayerAvatar } from '../hooks/usePlayerAvatar'
 import { LazyEvalGraph } from './LazyEvalGraph'
 import { SidebarHeader } from './SidebarHeader'
 import { CoachSpeech } from './CoachSpeech'
@@ -250,13 +249,12 @@ function TallyRow({ cls, white, black }: { cls: MoveClass; white: number; black:
 }
 
 function PlayerAvatar({ name, winner }: { name: string; winner: boolean }) {
-  const avatar = usePlayerAvatar(name)
   return (
     <div
       className={`w-16 h-16 rounded-[5px] overflow-hidden ${winner ? 'border-4 border-cc-green' : ''}`}
       title={name}
     >
-      {avatar ? <img src={avatar} alt="" className="w-full h-full object-cover" /> : <PawnAvatar size={64} />}
+      <PawnAvatar size={64} />
     </div>
   )
 }
