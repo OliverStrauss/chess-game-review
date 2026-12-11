@@ -1,10 +1,11 @@
 import { formatClock } from '../lib/analysis/clocks'
-import { usePlayerAvatar } from '../hooks/usePlayerAvatar'
 import { IconClock, PawnAvatar } from './icons'
 
 interface PlayerBarProps {
   name: string
   elo?: number
+  // Picture for the player (a bot's avatar); the pawn placeholder when absent.
+  avatar?: string | null
   // Static "as of the current ply" reading (see remainingClockSeconds) — chess.com's Game
   // Review doesn't tick a live countdown, it just shows the clock as it stood at that point.
   clockSeconds: number | null
@@ -49,8 +50,7 @@ function capturedFor(fen: string, side: 'white' | 'black') {
 // (1440x900): 40px tall, 40px avatar, bold 14px name + dimmed rating on the first line, captured
 // pieces on the second, and a 135x40 clock box (white side light, black side dark) on the right
 // (106px wide on phones).
-export function PlayerBar({ name, elo, clockSeconds, side, active, fen, piecesBasePath }: PlayerBarProps) {
-  const avatar = usePlayerAvatar(name)
+export function PlayerBar({ name, elo, avatar, clockSeconds, side, active, fen, piecesBasePath }: PlayerBarProps) {
   const { captured, lead } = capturedFor(fen, side)
   // The captured pieces are the OPPONENT's color.
   const capturedColor = side === 'white' ? 'b' : 'w'

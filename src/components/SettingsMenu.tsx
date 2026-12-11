@@ -1,6 +1,5 @@
 import { useEffect } from 'react'
 import type { ReviewSettings } from '../lib/settings'
-import { SharePushSetup } from './SharePushSetup'
 
 interface SettingsMenuProps {
   open: boolean
@@ -18,7 +17,6 @@ const TOGGLES: { key: keyof ReviewSettings; label: string }[] = [
   { key: 'soundEnabled', label: 'Sound' },
   { key: 'autoplay', label: 'Autoplay (Review)' },
   { key: 'autoAnalyze', label: 'Analyze games automatically' },
-  { key: 'openNewestGame', label: 'Open my newest game on start' },
 ]
 
 // chess.com-style gear settings modal (a bottom sheet on phones, in thumb reach): persisted toggles (via useSettings/localStorage) for the
@@ -102,7 +100,6 @@ export function SettingsMenu({ open, onClose, settings, onChange }: SettingsMenu
             </div>
           </section>
 
-          <SharePushSetup />
         </div>
       </div>
     </div>

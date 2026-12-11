@@ -279,3 +279,29 @@ export function PawnAvatar({ size = 40 }: { size?: number }) {
     </svg>
   )
 }
+
+export function IconHome(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <path {...STROKE} d="M4 11 12 4l8 7M6 9.5V20h4.5v-5h3v5H18V9.5" />
+    </Svg>
+  )
+}
+
+export function IconFlag(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <path {...STROKE} d="M6 21V4" />
+      <path fill="currentColor" d="M6 4h11l-2.5 4L17 12H6V4Z" />
+    </Svg>
+  )
+}
+
+export function IconUndo(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <path {...STROKE} d="M9 14 4 9l5-5" />
+      <path {...STROKE} d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
+    </Svg>
+  )
+}

@@ -1,7 +1,7 @@
 import { useEffect, useCallback, useMemo, useRef, useState } from 'react'
 import { useGame } from './hooks/useGame'
 import { useEngine, type EvalResult } from './lib/engine/useEngine'
-import { GamePicker } from './components/GamePicker'
+import { PgnInput } from './components/PgnInput'
 import { BoardPanel } from './components/BoardPanel'
 import { PlayerBar } from './components/PlayerBar'
 import { NavControls } from './components/NavControls'
@@ -43,7 +43,6 @@ import { SidebarHeader } from './components/SidebarHeader'
 import { PhoneFooter, type FooterAction } from './components/PhoneFooter'
 import { PhoneMenu } from './components/PhoneMenu'
 import { PhoneReviewBar, type ReviewBarAction } from './components/PhoneReviewBar'
-import { NewestGameBanner } from './components/NewestGameBanner'
 import {
   IconArrowLeft,
   IconBulb,
@@ -51,6 +50,7 @@ import {
   IconCheck,
   IconFlip,
   IconGear,
+  IconHome,
   IconLink,
   IconPalette,
   IconRetry,
@@ -65,17 +65,17 @@ import { useSwipe } from './hooks/useSwipe'
 import { usePlayout } from './hooks/usePlayout'
 import { usePuzzles } from './hooks/usePuzzles'
 import { exportBoardImage, downloadBlob } from './lib/boardImage'
-import { readStorage, USERNAME_KEY } from './lib/storage'
-import { parseSharedGame, fetchSharedGamePgn, chessComGameId, fetchRecentGames, type ChessComGame } from './lib/chesscom'
-import {
-  decideNewestGame,
-  gameIdFromUrl,
-  NEWEST_POLL_INTERVAL_MS,
-  NEWEST_POLL_WINDOW_MS,
-  type NewestGameTrigger,
-} from './lib/newestGame'
-import { takePendingShare } from './lib/sharePush'
 import { deriveBoardView } from './lib/boardView'
+import { assistNote } from './play/pgn'
+
+interface AppProps {
+  // A game to open straight away (a finished bot game, or one from the history): loaded and
+  // analyzed whatever settings.autoAnalyze says, oriented to the user's side.
+  initialGame?: { pgn: string; side: 'white' | 'black' }
+  onHome?: () => void
+  // The user's accuracy and move labels once the review is in (for the game history).
+  onUserSummary?: (summary: { accuracy: number | null; labels: Partial<Record<MoveClass, number>> }) => void
+}
 
 // Coach tactical-theme highlight colors (Phase 4) — orange, distinct from the green best-move
 // arrow so both can show at once. Square tint is translucent so the piece stays legible.
@@ -93,7 +93,7 @@ const REFUTATION_ARROW_COLOR = '#5fb0ea'
 // How often "Next" auto-advances while settings.autoplay is on, in the guided Review chapter.
 const AUTOPLAY_INTERVAL_MS = 1500
 
-function App() {
+function App({ initialGame, onHome, onUserSummary }: AppProps = {}) {
   const {
     currentFen,
     fens,
@@ -243,32 +243,10 @@ function App() {
     setOrientation(settings.reviewAs === 'black' ? 'black' : 'white')
   }
 
-  // Auto-orient to the reviewed player's side purely from the loaded game — covers ?pgn= links
-  // and manual paste, which (unlike GamePicker's Recent-Games flow) never pass handleLoadPgn a
-  // reviewingSide. Keyed on `pgn` (not whiteName/blackName): a second game against the same
-  // opponent has identical names but a different pgn, and must still get its own check.
-  // knownUsername is read fresh here (not memoized) so a username typed into GamePicker's field
-  // after mount, before this game loaded, is still picked up. No known username, or no header
-  // match → orientation is left untouched (falls through to the reviewAs default above /
-  // GamePicker's reviewingSide).
-  // detectedSide is the color the user played in the loaded game, when known — from the same
-  // username match, or GamePicker's reviewingSide (handleLoadPgn). Unlike `orientation` it isn't
-  // touched by Flip Board, so the puzzles (your own mistakes) don't swap sides on a flip.
+  // detectedSide is the color the user played in the loaded game, when the loader knows it
+  // (handleLoadPgn's reviewingSide). Unlike `orientation` it isn't touched by Flip Board, so the
+  // puzzles (your own mistakes) don't swap sides on a flip.
   const [detectedSide, setDetectedSide] = useState<'white' | 'black' | null>(null)
-  const [prevPgn, setPrevPgn] = useState(pgn)
-  if (prevPgn !== pgn) {
-    setPrevPgn(pgn)
-    const params = new URLSearchParams(window.location.search)
-    const knownUsername = (params.get('username') ?? readStorage(USERNAME_KEY))
-      ?.trim().toLowerCase() || null
-    let side: 'white' | 'black' | null = null
-    if (knownUsername) {
-      if (whiteName?.trim().toLowerCase() === knownUsername) side = 'white'
-      else if (blackName?.trim().toLowerCase() === knownUsername) side = 'black'
-    }
-    setDetectedSide(side)
-    if (side) setOrientation(side)
-  }
 
   // The side whose mistakes become puzzles: the detected player first, then an explicit
   // "Review as" setting, and only as a last resort the side at the bottom of the board.
@@ -604,7 +582,7 @@ function App() {
   // per loaded game (keyed on the fens array identity, which only changes on a new load). Waits
   // for the engine to be ready; a game that already has (or is getting) an analysis is skipped,
   // and a later depth change doesn't re-trigger. Cached positions make a revisit instant.
-  // "Analyze last game" asks for the same whatever the setting says, via analyzeNextLoadRef.
+  // A load that must be analyzed whatever the setting says sets analyzeNextLoadRef first.
   const autoAnalyzedFensRef = useRef<string[] | null>(null)
   const analyzeNextLoadRef = useRef(false)
   useEffect(() => {
@@ -616,31 +594,24 @@ function App() {
     analyzeGame(fens, settings.depth, selectCandidates)
   }, [settings.autoAnalyze, settings.depth, isReady, fens, isAnalyzing, evalResults.length, analyzeGame, selectCandidates])
 
-  // reviewingSide comes from GamePicker when a chess.com username's game is selected (it knows
-  // which color that username played) — orients the board with the reviewed player at the
-  // bottom instead of always defaulting to White. Manual PGN paste / ?pgn= links have no
-  // reviewingSide to pass here, but still get oriented via the knownUsername render-phase
-  // fallback above (matches whiteName/blackName against a known chess-username/URL param).
+  // reviewingSide is the color the user played, when the caller knows it — orients the board with
+  // that side at the bottom and picks whose mistakes become puzzles.
   const handleLoadPgn = useCallback((newPgn: string, reviewingSide?: 'white' | 'black') => {
     clearAnalysis()
     loadPgn(newPgn)
     setSidebarView('setup')
-    if (reviewingSide) {
-      setOrientation(reviewingSide)
-      setDetectedSide(reviewingSide)
-    }
+    setDetectedSide(reviewingSide ?? null)
+    if (reviewingSide) setOrientation(reviewingSide)
   }, [clearAnalysis, loadPgn])
 
   // Share/Export (Phase 7). "Copied!" is a brief self-clearing confirmation, same idea as the
   // retry feedback elsewhere — no toast library for one string.
   const [linkCopied, setLinkCopied] = useState(false)
-  // A link to this game at the current move. A chess.com game goes by its id (short); anything
-  // else carries its whole PGN.
+  // A link to this game at the current move, carrying its whole PGN.
   const analysisLink = useCallback(() => {
     if (!pgn) return null
-    const gameId = chessComGameId(pgn)
     const move = currentPly > 0 ? `&move=${currentPly}` : ''
-    const query = gameId ? `game=${gameId}${move}` : `pgn=${encodeURIComponent(pgn)}${move}`
+    const query = `pgn=${encodeURIComponent(pgn)}${move}`
     return `${window.location.origin}${window.location.pathname}?${query}`
   }, [pgn, currentPly])
   const copyLink = useCallback((url: string) => {
@@ -747,61 +718,22 @@ function App() {
     return () => clearTimeout(id)
   }, [settings.autoplay, sidebarView, reviewSub, canGoNext, goToNext, currentPly, playout.active, puzzles.active])
 
-  // chess.com game links — the chess.com app's "Share" text (?share=… from the iOS Shortcut,
-  // see docs/iphone.md) or a link pasted into the manual field — resolve to a PGN
-  // asynchronously; anything that isn't a link goes straight to handleLoadPgn. The request
-  // counter drops a slow lookup's result once a newer load has started.
-  const [linkLoading, setLinkLoading] = useState(false)
-  const [linkError, setLinkError] = useState<string | null>(null)
-  const linkRequestRef = useRef(0)
-  const handleLoadInput = useCallback((text: string, reviewingSide?: 'white' | 'black') => {
-    const request = ++linkRequestRef.current
-    setLinkError(null)
-    const shared = parseSharedGame(text)
-    if (!shared) {
-      setLinkLoading(false)
-      handleLoadPgn(text, reviewingSide)
-      return
-    }
-    setLinkLoading(true)
-    fetchSharedGamePgn(shared, readStorage(USERNAME_KEY)).then(sharedPgn => {
-      if (request !== linkRequestRef.current) return
-      setLinkLoading(false)
-      if (sharedPgn) handleLoadPgn(sharedPgn)
-      else setLinkError('Could not load this chess.com game.')
-    })
-  }, [handleLoadPgn])
-
-  const [initialUsername, setInitialUsername] = useState<string | null>(null)
-  const [autoFetch, setAutoFetch] = useState(false)
-  const urlParamsHandledRef = useRef(false)
-  // ?move=N from the address bar: the ply to show once the linked game has loaded.
+  // The initialGame prop, else ?pgn=… (and ?move=N, the ply to show once that game has loaded)
+  // from the address bar.
   const pendingMoveRef = useRef<number | null>(null)
-
+  const urlParamsHandledRef = useRef(false)
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)
     const pgn = params.get('pgn')
-    const game = params.get('game')
-    const share = params.get('share')
-    const username = params.get('username')
     const move = Number(params.get('move'))
-
-    if (!urlParamsHandledRef.current && (pgn || game || share) && Number.isInteger(move) && move > 0) {
-      pendingMoveRef.current = move
-    }
-    if (!urlParamsHandledRef.current && pgn) {
+    if (!urlParamsHandledRef.current && initialGame) {
       urlParamsHandledRef.current = true
+      analyzeNextLoadRef.current = true
+      handleLoadPgn(initialGame.pgn, initialGame.side)
+    } else if (!urlParamsHandledRef.current && pgn) {
+      urlParamsHandledRef.current = true
+      if (Number.isInteger(move) && move > 0) pendingMoveRef.current = move
       handleLoadPgn(pgn)
-    } else if (!urlParamsHandledRef.current && game) {
-      urlParamsHandledRef.current = true
-      handleLoadInput(game)
-    } else if (!urlParamsHandledRef.current && share) {
-      urlParamsHandledRef.current = true
-      handleLoadInput(share)
-    } else if (!urlParamsHandledRef.current && username) {
-      urlParamsHandledRef.current = true
-      setInitialUsername(username)
-      setAutoFetch(params.get('autofetch') === '1')
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []) // intentionally runs once on mount
@@ -815,22 +747,14 @@ function App() {
     openReviewAfterAnalysisRef.current = true
   }, [fens, goToPly])
 
-  // Keep the address bar on the game and move being looked at, so a reload, a bookmark or a
-  // copied address opens the same spot: ?game=<chess.com id> when the PGN names its chess.com
-  // game (dropping the one-off ?share= / ?username= it was loaded through), plus ?move=N. A ?pgn=
-  // stays only while it is still the game on the board. replaceState keeps the chapter history.
+  // Keep the address bar on the move being looked at (?move=N), so a reload or a bookmark opens
+  // the same spot. A ?pgn= stays only while it is still the game on the board. replaceState keeps
+  // the chapter history.
   useEffect(() => {
     if (!isLoaded) return
     const url = new URL(window.location.href)
     const params = url.searchParams
     if (params.has('pgn') && params.get('pgn') !== pgn) params.delete('pgn')
-    const gameId = params.has('pgn') ? null : chessComGameId(pgn)
-    if (gameId) {
-      params.set('game', gameId)
-      for (const key of ['share', 'username', 'autofetch']) params.delete(key)
-    } else {
-      params.delete('game')
-    }
     if (currentPly > 0) params.set('move', String(currentPly))
     else params.delete('move')
     const query = params.toString()
@@ -840,106 +764,6 @@ function App() {
     }
   }, [isLoaded, pgn, currentPly])
 
-  // "Open the app and the last game is there" (settings.openNewestGame, lib/newestGame.ts): the
-  // saved username's newest chess.com game loads on a cold start and when the app comes back
-  // after a while away; one that turns up while the app is open is offered in a banner instead.
-  // The state the check needs lives in a ref, since it runs from event handlers and timers.
-  const [newestOffer, setNewestOffer] = useState<ChessComGame | null>(null)
-  const newestStateRef = useRef({ enabled: false, loadedId: null as string | null, hasGame: false, busy: false })
-  useEffect(() => {
-    newestStateRef.current = {
-      enabled: settings.openNewestGame,
-      loadedId: chessComGameId(pgn),
-      hasGame: isLoaded,
-      busy: playout.active || puzzles.active || isAnalyzing || linkLoading,
-    }
-  })
-  const lastNewestIdRef = useRef<string | null>(null)
-  const newestRequestRef = useRef(0)
-  const openNewestGame = useCallback((game: ChessComGame) => {
-    const username = readStorage(USERNAME_KEY)?.trim().toLowerCase() ?? ''
-    setNewestOffer(null)
-    // Analyzed straight away whatever settings.autoAnalyze says, like "Analyze last game".
-    analyzeNextLoadRef.current = true
-    handleLoadPgn(game.pgn, game.white.username.toLowerCase() === username ? 'white' : 'black')
-  }, [handleLoadPgn])
-  const checkNewestGame = useCallback((trigger: NewestGameTrigger, awayMs = 0) => {
-    const username = readStorage(USERNAME_KEY)?.trim()
-    if (!newestStateRef.current.enabled || !username) return
-    const request = ++newestRequestRef.current
-    fetchRecentGames(username, { fresh: true }).then(games => {
-      if (request !== newestRequestRef.current) return
-      const newest = games[0] ?? null
-      const newestId = gameIdFromUrl(newest?.url)
-      const state = newestStateRef.current
-      if (!state.enabled) return
-      const action = decideNewestGame({
-        trigger,
-        newestId,
-        loadedId: state.loadedId,
-        hasGame: state.hasGame,
-        lastHandledId: lastNewestIdRef.current,
-        awayMs,
-        busy: state.busy,
-      })
-      if (!action || !newest) return
-      lastNewestIdRef.current = newestId
-      if (action === 'load') openNewestGame(newest)
-      else setNewestOffer(newest)
-    }).catch(() => {})
-  }, [openNewestGame])
-  // Latest callbacks for the mount-only effect below.
-  const handleLoadInputRef = useRef(handleLoadInput)
-  const checkNewestGameRef = useRef(checkNewestGame)
-  useEffect(() => {
-    handleLoadInputRef.current = handleLoadInput
-    checkNewestGameRef.current = checkNewestGame
-  })
-
-  // A game sent from the chess.com share sheet (docs/iphone.md): public/sw.js parked it when the
-  // push came in. Check whenever the app comes to the front, and when the service worker says so
-  // for the case where it's already there. A shared game wins; without one the newest-game check
-  // above runs — not on a start that a ?game= / ?pgn= link already took care of.
-  useEffect(() => {
-    let hiddenAt: number | null = null
-    let lastOpenedAt = Date.now()
-    function onFront(trigger: NewestGameTrigger, awayMs = 0) {
-      takePendingShare().then(text => {
-        if (text) handleLoadInputRef.current(text)
-        else if (trigger !== 'start' || !urlParamsHandledRef.current) checkNewestGameRef.current(trigger, awayMs)
-      })
-    }
-    function handleVisibility() {
-      if (document.visibilityState !== 'visible') {
-        hiddenAt = Date.now()
-        return
-      }
-      const awayMs = hiddenAt === null ? 0 : Date.now() - hiddenAt
-      hiddenAt = null
-      lastOpenedAt = Date.now()
-      onFront('resume', awayMs)
-    }
-    function handleServiceWorkerMessage() {
-      if (document.visibilityState === 'visible') takePendingShare().then(text => { if (text) handleLoadInputRef.current(text) })
-    }
-    // The archive can list a just-finished game a few minutes late: keep looking for a while
-    // after each opening, and offer it once it's there.
-    const poll = setInterval(() => {
-      if (document.visibilityState === 'visible' && Date.now() - lastOpenedAt < NEWEST_POLL_WINDOW_MS) {
-        checkNewestGameRef.current('poll')
-      }
-    }, NEWEST_POLL_INTERVAL_MS)
-    if (document.visibilityState === 'visible') onFront('start')
-    else hiddenAt = Date.now()
-    document.addEventListener('visibilitychange', handleVisibility)
-    navigator.serviceWorker?.addEventListener('message', handleServiceWorkerMessage)
-    return () => {
-      clearInterval(poll)
-      document.removeEventListener('visibilitychange', handleVisibility)
-      navigator.serviceWorker?.removeEventListener('message', handleServiceWorkerMessage)
-    }
-  // Mount-only (everything goes through refs): a re-run would count as a fresh start.
-  }, [])
 
   useEffect(() => {
     function handleKey(e: KeyboardEvent) {
@@ -1012,6 +836,18 @@ function App() {
   const sideToMove: 'white' | 'black' = currentFen.split(' ')[1] === 'b' ? 'black' : 'white'
   const takeover = playout.active || puzzles.active
   const hasReview = evalResults.length > 0 && engineError == null && openings != null
+
+  // Report the user's side of the finished review once per analyzed game (history stats).
+  const userSummary = detectedSide === 'white' ? whiteSummary : detectedSide === 'black' ? blackSummary : null
+  const reportedSummaryRef = useRef<object | null>(null)
+  useEffect(() => {
+    // Only for the game this review was opened with, not one loaded later through "+".
+    if (!onUserSummary || pgn !== initialGame?.pgn || !hasReview || isAnalyzing || !userSummary || reportedSummaryRef.current === evalResults) return
+    reportedSummaryRef.current = evalResults
+    const labels: Partial<Record<MoveClass, number>> = {}
+    for (const [cls, n] of Object.entries(userSummary.classificationCounts)) if (n > 0) labels[cls as MoveClass] = n
+    onUserSummary({ accuracy: userSummary.accuracy, labels })
+  }, [onUserSummary, pgn, initialGame, hasReview, isAnalyzing, userSummary, evalResults])
   // For the popstate handler, which outlives renders.
   useEffect(() => {
     hasReviewRef.current = hasReview
@@ -1039,6 +875,7 @@ function App() {
   const inReview = sidebarView === 'review' && hasReview && !takeover
   const explaining = inReview && reviewSub === 'explain'
   const phoneMenu: FooterAction[] = [
+    ...(onHome ? [{ icon: <IconHome size={20} />, label: 'Home', onClick: onHome }] : []),
     { icon: <IconGear size={20} />, label: 'Settings', onClick: () => setSettingsOpen(true) },
     { icon: <IconFlip />, label: 'Flip Board', onClick: handleFlip, disabled: !isLoaded },
     { icon: <IconPalette />, label: 'Board & Pieces', onClick: () => setThemeOpen(true) },
@@ -1246,6 +1083,7 @@ function App() {
             onOpenThemes={() => setThemeOpen(true)}
             onOpenSettings={() => setSettingsOpen(true)}
             onCopyLink={handleCopyLink}
+            onHome={onHome}
             onExportImage={handleExportImage}
             soundEnabled={settings.soundEnabled}
             onToggleSound={() => updateSettings({ soundEnabled: !settings.soundEnabled })}
@@ -1311,6 +1149,7 @@ function App() {
               puzzleCount={puzzleList.length}
               onStartPuzzles={handleStartPuzzles}
               winner={winner}
+              note={assistNote(pgn)}
               phoneMenu={<PhoneMenu actions={phoneMenu} placement="down" />}
             />
           ) : sidebarView === 'review' && hasReview ? (
@@ -1367,32 +1206,21 @@ function App() {
                     : undefined
                 }
               />
-              <GamePicker
-                onLoad={handleLoadInput}
-                error={linkError ?? error}
-                loading={linkLoading}
-                initialUsername={initialUsername}
-                autoFetch={autoFetch}
-                renderPrimary={lastGame => (
-                  <EvalPanel
-                    isReady={isReady}
-                    isAnalyzing={isAnalyzing}
-                    analysisProgress={analysisProgress}
-                    result={result}
-                    error={engineError}
-                    isGameLoaded={isLoaded}
-                    hasAnalysis={hasReview}
-                    onAnalyzeGame={handleAnalyzeGame}
-                    canAnalyzeLastGame={lastGame.available}
-                    onAnalyzeLastGame={() => {
-                      analyzeNextLoadRef.current = true
-                      lastGame.load().then(loaded => { if (!loaded) analyzeNextLoadRef.current = false })
-                    }}
-                    engineLines={currentEngineLines}
-                    onHoverEngineLine={settings.showEngineLines ? setHoveredLineSan : undefined}
-                  />
-                )}
-              />
+              <div className="shrink-0 flex flex-col gap-2 p-4 pb-3">
+                <EvalPanel
+                  isReady={isReady}
+                  isAnalyzing={isAnalyzing}
+                  analysisProgress={analysisProgress}
+                  result={result}
+                  error={engineError}
+                  isGameLoaded={isLoaded}
+                  hasAnalysis={hasReview}
+                  onAnalyzeGame={handleAnalyzeGame}
+                  engineLines={currentEngineLines}
+                  onHoverEngineLine={settings.showEngineLines ? setHoveredLineSan : undefined}
+                />
+                <PgnInput onLoad={pgnText => handleLoadPgn(pgnText)} error={error} />
+              </div>
               <OpeningBadge opening={openingResult?.opening ?? null} />
               <MoveList
                 moves={moves}
@@ -1445,15 +1273,6 @@ function App() {
           </div>
         )}
       </div>
-
-      {newestOffer && (
-        <NewestGameBanner
-          game={newestOffer}
-          username={readStorage(USERNAME_KEY)?.trim() ?? ''}
-          onAnalyze={() => openNewestGame(newestOffer)}
-          onDismiss={() => setNewestOffer(null)}
-        />
-      )}
 
       {inReview ? (
         <PhoneReviewBar actions={reviewBarActions} primary={reviewBarPrimary} />

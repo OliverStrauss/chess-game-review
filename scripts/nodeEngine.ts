@@ -28,6 +28,19 @@ function assertSameBuild(): void {
   }
 }
 
+// A bare line transport over the same engine process, for the play-mode UciEngine
+// (src/play/uciEngine.ts) — used by botLadder.ts.
+export function spawnUciTransport(): { send: (cmd: string) => void; onLine: (cb: (line: string) => void) => void; quit: () => void } {
+  assertSameBuild()
+  const proc = spawn(process.execPath, [ENGINE_PATH])
+  const lines = createInterface({ input: proc.stdout })
+  return {
+    send: cmd => { proc.stdin.write(`${cmd}\n`) },
+    onLine: cb => { lines.on('line', cb) },
+    quit: () => { proc.stdin.write('quit\n'); proc.stdin.end() },
+  }
+}
+
 export class NodeEngine {
   private readonly proc: ChildProcessWithoutNullStreams
   private listener: ((line: string) => void) | null = null

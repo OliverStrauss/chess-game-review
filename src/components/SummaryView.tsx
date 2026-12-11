@@ -6,7 +6,6 @@ import { classTextColor } from '../lib/analysis/classColors'
 import { summaryHeadline } from '../lib/analysis/review'
 import type { EvalResult } from '../lib/engine/useEngine'
 import type { MoveAnalysis } from '../lib/analysis/classify'
-import { usePlayerAvatar } from '../hooks/usePlayerAvatar'
 import { LazyEvalGraph } from './LazyEvalGraph'
 import { SidebarHeader } from './SidebarHeader'
 import { CoachSpeech } from './CoachSpeech'
@@ -45,6 +44,8 @@ interface SummaryViewProps {
   onStartPuzzles: () => void
   // The game's winner (PGN Result header) — chess.com frames the winner's avatar in green.
   winner: 'white' | 'black' | null
+  // "with 2 takebacks / 1 hint" for a game played with coach help (play/pgn.ts assistNote).
+  note?: string | null
   // Phones: the gear menu in the header's right slot (the summary has the screen to itself there,
   // without the footer that otherwise holds it).
   phoneMenu?: React.ReactNode
@@ -96,6 +97,7 @@ export function SummaryView({
   onStartPuzzles,
   winner,
   phoneMenu,
+  note,
 }: SummaryViewProps) {
   // Collapsed by default, like chess.com (checked live 2026-11-08): only the rows that tell the
   // story stay, the rest folds away behind the chevron. Saves a lot of scrolling on phones.
@@ -164,6 +166,7 @@ export function SummaryView({
             left={<ScoreBox value={whiteSummary.accuracy?.toFixed(1)} light />}
             right={<ScoreBox value={blackSummary.accuracy?.toFixed(1)} light={false} />}
           />
+          {note && <p className="pt-2 text-center text-xs text-white/60">{note}</p>}
 
           <div className="my-4 border-t border-white/10" />
 
@@ -250,13 +253,12 @@ function TallyRow({ cls, white, black }: { cls: MoveClass; white: number; black:
 }
 
 function PlayerAvatar({ name, winner }: { name: string; winner: boolean }) {
-  const avatar = usePlayerAvatar(name)
   return (
     <div
       className={`w-16 h-16 rounded-[5px] overflow-hidden ${winner ? 'border-4 border-cc-green' : ''}`}
       title={name}
     >
-      {avatar ? <img src={avatar} alt="" className="w-full h-full object-cover" /> : <PawnAvatar size={64} />}
+      <PawnAvatar size={64} />
     </div>
   )
 }
